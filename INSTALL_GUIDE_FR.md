@@ -8,7 +8,7 @@ Suivez ces étapes pour implémenter la balise Click2Buy dans votre conteneur Go
 
 La balise s'exécute dans votre conteneur serveur et traite deux types d'événements :
 - **Page vue** : lit le paramètre d'attribution (`c2bm`) quand le visiteur arrive sur votre site depuis Click2Buy, et l'enregistre dans un cookie first-party (`_c2b_attribution_id`).
-- **Conversion** : envoie les données de commande à Click2Buy lors de votre événement d'achat (ou de lead).
+- **Conversion** : envoie les données de commande à Click2Buy lors de votre événement d'achat (ou de lead). Une commande déjà envoyée n'est pas renvoyée si le client recharge la page de confirmation : la balise s'en souvient pendant 30 minutes grâce à un second cookie first-party (`_c2b_sent`).
 
 ---
 

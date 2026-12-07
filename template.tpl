@@ -93,6 +93,7 @@ const getCookieValues = require('getCookieValues');
 const parseUrl = require('parseUrl');
 const encodeUriComponent = require('encodeUriComponent');
 const JSON = require('JSON');
+const sha256Sync = require('sha256Sync');
 
 const eventModel = getAllEventData();
 
@@ -100,10 +101,58 @@ const PAGE_VIEW_EVENT = data.pageViewEvent;
 const PURCHASE_EVENT = data.purchaseEvent;
 const GENERATE_LEAD_EVENT = data.leadEvent;
 
+// Conversions already sent from this browser, so that a conversion sent again (the customer reloads the
+// confirmation page) is counted once: needed to keep the attribution cookie after the first conversion
+const SENT_COOKIE = '_c2b_sent';
+// Seconds a conversion sent is remembered, counted from the last conversion sent from this browser
+const SENT_COOKIE_MAX_AGE = 30 * 60;
+// Conversions remembered, the oldest ones are forgotten first
+const SENT_CONVERSIONS_MAX = 10;
+
 
 function safeEncodeUriComponent(value) {
   value = value || '';
   return encodeUriComponent(value);
+}
+
+// Identifies the conversion by its order number, or by its confirmation page when it has none.
+// Hashed so that the cookie stays short whatever the order number or the URL.
+// Returns undefined when the conversion cannot be identified: it is then sent, as before.
+function getConversionKey() {
+  let reference;
+
+  if (eventModel.transaction_id) {
+    reference = 'transaction_id=' + eventModel.transaction_id;
+  } else {
+    const pageUrl = eventModel.page_location ? parseUrl(eventModel.page_location) : undefined;
+    if (!pageUrl) {
+      return undefined;
+    }
+    reference = 'url=' + pageUrl.pathname + pageUrl.search;
+  }
+
+  return sha256Sync(eventModel.event_name + ':' + reference, { outputEncoding: 'hex' }).substring(0, 16);
+}
+
+// Keys of the conversions already sent from this browser
+function getSentConversionKeys() {
+  const values = getCookieValues(SENT_COOKIE) || [];
+  return values.join('.').split('.').filter((key) => key);
+}
+
+function rememberSentConversion(sentKeys, key) {
+  const keys = sentKeys.concat([key]);
+  // A single subtraction: with 10 keys, sentKeys.slice(sentKeys.length - SENT_CONVERSIONS_MAX + 1) kept only the
+  // last one in the GTM sandbox, as if it computed 10 - (10 + 1)
+  const keptKeys = keys.length > SENT_CONVERSIONS_MAX ? keys.slice(keys.length - SENT_CONVERSIONS_MAX) : keys;
+
+  setCookie(SENT_COOKIE, keptKeys.join('.'), {
+    domain: 'auto',
+    path: '/',
+    secure: true,
+    httpOnly: true,
+    'max-age': SENT_COOKIE_MAX_AGE
+  });
 }
 
 switch (eventModel.event_name) {
@@ -149,6 +198,15 @@ switch (eventModel.event_name) {
       break;
     }
 
+    const conversionKey = getConversionKey();
+    const sentKeys = getSentConversionKeys();
+
+    if (conversionKey && sentKeys.indexOf(conversionKey) !== -1) {
+      // Already sent from this browser: not sent again
+      data.gtmOnSuccess();
+      break;
+    }
+
     const urlParams = [
       'param=' + safeEncodeUriComponent(c2bCookie[0])
     ];
@@ -182,6 +240,10 @@ switch (eventModel.event_name) {
     const url = 'https://analytics.clic2buy.com/api/events/from-tracking-param?' + urlParamsString;
     sendHttpRequest(url, (statusCode, headers, body) => {
       if (statusCode >= 200 && statusCode < 300) {
+        // Remembered once Click2Buy has received it: a conversion whose send failed can be sent again
+        if (conversionKey) {
+          rememberSentConversion(sentKeys, conversionKey);
+        }
         data.gtmOnSuccess();
       } else {
         data.gtmOnFailure();
@@ -219,6 +281,10 @@ ___SERVER_PERMISSIONS___
               {
                 "type": 1,
                 "string": "_c2b_attribution_id"
+              },
+              {
+                "type": 1,
+                "string": "_c2b_sent"
               }
             ]
           }
@@ -291,6 +357,53 @@ ___SERVER_PERMISSIONS___
                   {
                     "type": 1,
                     "string": "_c2b_attribution_id"
+                  },
+                  {
+                    "type": 1,
+                    "string": "*"
+                  },
+                  {
+                    "type": 1,
+                    "string": "*"
+                  },
+                  {
+                    "type": 1,
+                    "string": "any"
+                  },
+                  {
+                    "type": 1,
+                    "string": "any"
+                  }
+                ]
+              },
+              {
+                "type": 3,
+                "mapKey": [
+                  {
+                    "type": 1,
+                    "string": "name"
+                  },
+                  {
+                    "type": 1,
+                    "string": "domain"
+                  },
+                  {
+                    "type": 1,
+                    "string": "path"
+                  },
+                  {
+                    "type": 1,
+                    "string": "secure"
+                  },
+                  {
+                    "type": 1,
+                    "string": "session"
+                  }
+                ],
+                "mapValue": [
+                  {
+                    "type": 1,
+                    "string": "_c2b_sent"
                   },
                   {
                     "type": 1,
@@ -429,10 +542,8 @@ scenarios:
       items: items
     }));
 
-    mock('getCookieValues', (name) => {
-      assertThat(name).isEqualTo('_c2b_attribution_id');
-      return ['id-test-12345'];
-    });
+    // Cookie d'attribution présent, aucune conversion déjà envoyée
+    mock('getCookieValues', (name) => name === '_c2b_attribution_id' ? ['id-test-12345'] : []);
 
     mock('sendHttpRequest', (url, callback) => {
       assertThat(url).contains('param=id-test-12345');
@@ -450,6 +561,132 @@ scenarios:
     // 3. ASSERT
     assertApi('sendHttpRequest').wasCalled();
     assertApi('gtmOnSuccess').wasCalled();
+- name: Test purchase event remembers the order sent
+  code: |-
+    const sentCookies = [];
+
+    mock('getAllEventData', () => ({
+      event_name: 'purchase',
+      transaction_id: 'T_12345'
+    }));
+    mock('getCookieValues', (name) => name === '_c2b_attribution_id' ? ['id-test-12345'] : []);
+    mock('sha256Sync', (input, options) => {
+      // La conversion est identifiée par son événement et son numéro de commande
+      assertThat(input).isEqualTo('purchase:transaction_id=T_12345');
+      assertThat(options.outputEncoding).isEqualTo('hex');
+      return 'hash-T_12345';
+    });
+    mock('setCookie', (name, value, options) => {
+      if (name === '_c2b_sent') {
+        sentCookies.push({ value: value, options: options });
+      }
+    });
+    mock('sendHttpRequest', (url, callback) => callback(200, {}, 'OK'));
+
+    runCode({ purchaseEvent: 'purchase' });
+
+    assertThat(sentCookies.length).isEqualTo(1);
+    assertThat(sentCookies[0].value).isEqualTo('hash-T_12345');
+    assertThat(sentCookies[0].options['max-age']).isEqualTo(1800);
+    assertThat(sentCookies[0].options.domain).isEqualTo('auto');
+    assertThat(sentCookies[0].options.httpOnly).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Test purchase event already sent is not sent again
+  code: |-
+    mock('getAllEventData', () => ({
+      event_name: 'purchase',
+      transaction_id: 'T_12345'
+    }));
+    // La commande a déjà été envoyée depuis ce navigateur (rechargement de la page de confirmation)
+    mock('getCookieValues', (name) => name === '_c2b_attribution_id' ? ['id-test-12345'] : ['hash-OTHER.hash-T_12345']);
+    mock('sha256Sync', () => 'hash-T_12345');
+    mock('setCookie', () => {});
+    mock('sendHttpRequest', () => {});
+
+    runCode({ purchaseEvent: 'purchase', clearCookie: true });
+
+    assertApi('sendHttpRequest').wasNotCalled();
+    // Ni le cookie d'attribution ni la liste des conversions envoyées ne changent
+    assertApi('setCookie').wasNotCalled();
+    assertApi('gtmOnSuccess').wasCalled();
+    assertApi('gtmOnFailure').wasNotCalled();
+- name: Test purchase event without order number is identified by its confirmation page
+  code: |-
+    let sentValue;
+
+    mock('getAllEventData', () => ({
+      event_name: 'purchase',
+      page_location: 'https://example.com/checkout/success?step=done#top'
+    }));
+    mock('getCookieValues', (name) => name === '_c2b_attribution_id' ? ['id-test-12345'] : []);
+    mock('sha256Sync', (input) => {
+      // Chemin et paramètres de la page, sans le domaine ni l'ancre
+      assertThat(input).isEqualTo('purchase:url=/checkout/success?step=done');
+      return 'hash-checkout';
+    });
+    mock('setCookie', (name, value) => {
+      if (name === '_c2b_sent') {
+        sentValue = value;
+      }
+    });
+    mock('sendHttpRequest', (url, callback) => callback(200, {}, 'OK'));
+
+    runCode({ purchaseEvent: 'purchase' });
+
+    assertApi('sendHttpRequest').wasCalled();
+    assertThat(sentValue).isEqualTo('hash-checkout');
+- name: Test purchase event that cannot be identified is sent
+  code: |-
+    mock('getAllEventData', () => ({
+      event_name: 'purchase'
+    }));
+    mock('getCookieValues', (name) => name === '_c2b_attribution_id' ? ['id-test-12345'] : []);
+    mock('setCookie', () => {});
+    mock('sendHttpRequest', (url, callback) => callback(200, {}, 'OK'));
+
+    runCode({ purchaseEvent: 'purchase' });
+
+    // Sans numéro de commande ni page, la conversion est envoyée comme avant, sans être retenue
+    assertApi('sendHttpRequest').wasCalled();
+    assertApi('setCookie').wasNotCalled();
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Test purchase event whose send failed is not remembered
+  code: |-
+    mock('getAllEventData', () => ({
+      event_name: 'purchase',
+      transaction_id: 'T_12345'
+    }));
+    mock('getCookieValues', (name) => name === '_c2b_attribution_id' ? ['id-test-12345'] : []);
+    mock('sha256Sync', () => 'hash-T_12345');
+    mock('setCookie', () => {});
+    mock('sendHttpRequest', (url, callback) => callback(500, {}, 'Error'));
+
+    runCode({ purchaseEvent: 'purchase' });
+
+    // La commande pourra être renvoyée si le client recharge la page
+    assertApi('setCookie').wasNotCalled();
+    assertApi('gtmOnFailure').wasCalled();
+- name: Test sent conversions cookie keeps the latest ones
+  code: |-
+    let sentValue;
+
+    mock('getAllEventData', () => ({
+      event_name: 'purchase',
+      transaction_id: 'T_12345'
+    }));
+    mock('getCookieValues', (name) => name === '_c2b_attribution_id' ? ['id-test-12345'] : ['k0.k1.k2.k3.k4.k5.k6.k7.k8.k9']);
+    mock('sha256Sync', () => 'hash-T_12345');
+    mock('setCookie', (name, value) => {
+      if (name === '_c2b_sent') {
+        sentValue = value;
+      }
+    });
+    mock('sendHttpRequest', (url, callback) => callback(200, {}, 'OK'));
+
+    runCode({ purchaseEvent: 'purchase' });
+
+    // Les 10 dernières conversions sont retenues : la plus ancienne est oubliée
+    assertThat(sentValue).isEqualTo('k1.k2.k3.k4.k5.k6.k7.k8.k9.hash-T_12345');
 
 
 ___NOTES___

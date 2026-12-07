@@ -8,7 +8,7 @@ Follow these steps to implement the Click2Buy tag in your Google Tag Manager Ser
 
 The tag runs in your server container and handles two kinds of events:
 - **Page view**: reads the attribution parameter (`c2bm`) when the visitor lands on your website from Click2Buy, and stores it in a first-party cookie (`_c2b_attribution_id`).
-- **Conversion**: sends the order data to Click2Buy on your purchase (or lead) event.
+- **Conversion**: sends the order data to Click2Buy on your purchase (or lead) event. An order already sent is not sent again when the customer reloads the confirmation page: the tag remembers it for 30 minutes in a second first-party cookie (`_c2b_sent`).
 
 ---
 
