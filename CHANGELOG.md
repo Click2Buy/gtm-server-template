@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Unreleased]
+## [1.3.0] - 2026-12-10
 
 ### Added
 * A conversion already sent from the browser is not sent again, so that it is counted once when the customer reloads the confirmation page. It is identified by its order number (`transaction_id`), or by its confirmation page when it has none, and remembered for 30 minutes in a new first-party cookie, `_c2b_sent`. This makes it possible to keep the attribution cookie after the first conversion (**Clear cookie on conversion** unchecked) without counting a sale twice.

@@ -7,3 +7,5 @@ versions:
     changeNotes: Added categories to metadata
   - sha: 85a2d9adc4da6de279adaa066e931d3807925902
     changeNotes: Enhance purchase event handling by adding support for value, currency, transaction ID, and items in the URL parameters
+  - sha: d8059cd911b419ded773e956c4bc8f357d3f6087
+    changeNotes: Do not send a conversion again when it was already sent from the browser
