@@ -56,7 +56,8 @@ ___TEMPLATE_PARAMETERS___
         "name": "clearCookie",
         "checkboxText": "Clear cookie on conversion",
         "simpleValueType": true,
-        "defaultValue": true
+        "defaultValue": false,
+        "help": "Unchecked: the customer's next conversions within the cookie expiration are sent too, each conversion once. Checked: only the first conversion after a Click2Buy visit is sent."
       },
       {
         "type": "TEXT",
@@ -91,7 +92,6 @@ const getAllEventData = require('getAllEventData');
 const setCookie = require('setCookie');
 const getCookieValues = require('getCookieValues');
 const parseUrl = require('parseUrl');
-const encodeUriComponent = require('encodeUriComponent');
 const JSON = require('JSON');
 const sha256Sync = require('sha256Sync');
 
@@ -109,11 +109,17 @@ const SENT_COOKIE_MAX_AGE = 30 * 60;
 // Conversions remembered, the oldest ones are forgotten first
 const SENT_CONVERSIONS_MAX = 10;
 
+const ATTRIBUTION_COOKIE = '_c2b_attribution_id';
 
-function safeEncodeUriComponent(value) {
-  value = value || '';
-  return encodeUriComponent(value);
-}
+// The order is sent in the request body: in the URL, a large basket (about 12 items or more) made the URL too long
+const CONVERSION_URL = 'https://analytics.clic2buy.com/api/events/from-tracking-param';
+// Click2Buy records a conversion sent in a body as coming from its retailer script, unless it is told otherwise
+const VALIDATION_SOURCE = 's2s_tag';
+// Statuses of a Click2Buy server unavailable (load balancer): the conversion was not recorded, it is sent again
+// once. No second attempt on other errors: a refused conversion would be refused again, and a conversion
+// whose answer is missing (timeout) may have been recorded, it would be counted twice.
+const RETRY_STATUS_CODES = [502, 503];
+const SEND_ATTEMPTS_MAX = 2;
 
 // Identifies the conversion by its order number, or by its confirmation page when it has none.
 // Hashed so that the cookie stays short whatever the order number or the URL.
@@ -155,6 +161,69 @@ function rememberSentConversion(sentKeys, key) {
   });
 }
 
+function clearAttributionCookie() {
+  setCookie(ATTRIBUTION_COOKIE, '', {
+    domain: 'auto',
+    path: '/',
+    secure: true,
+    httpOnly: true,
+    'max-age': 0
+  });
+}
+
+// Same order data as the URL parameters of the previous versions, so that the sales are recorded the same way
+function getConversionBody(attributionId) {
+  const body = {
+    param: attributionId,
+    validationSource: VALIDATION_SOURCE
+  };
+  const retailerOrderData = {};
+  let hasRetailerOrderData = false;
+
+  if (eventModel.value) {
+    retailerOrderData.value = eventModel.value + '';
+    hasRetailerOrderData = true;
+  }
+  if (eventModel.currency) {
+    retailerOrderData.currency = eventModel.currency;
+    hasRetailerOrderData = true;
+  }
+  if (eventModel.transaction_id) {
+    retailerOrderData.transaction_id = eventModel.transaction_id + '';
+    hasRetailerOrderData = true;
+  }
+  if (eventModel.items) {
+    retailerOrderData.items = eventModel.items;
+    hasRetailerOrderData = true;
+  }
+
+  if (hasRetailerOrderData) {
+    body.retailerOrderData = retailerOrderData;
+  }
+
+  return JSON.stringify(body);
+}
+
+// onReceived runs once Click2Buy has recorded the conversion. Until then the attribution cookie is kept:
+// when the send fails, the customer's next conversion can still be sent
+function sendConversion(body, attempt, onReceived) {
+  const options = {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' }
+  };
+
+  sendHttpRequest(CONVERSION_URL, (statusCode) => {
+    if (statusCode >= 200 && statusCode < 300) {
+      onReceived();
+      data.gtmOnSuccess();
+    } else if (attempt < SEND_ATTEMPTS_MAX && RETRY_STATUS_CODES.indexOf(statusCode) !== -1) {
+      sendConversion(body, attempt + 1, onReceived);
+    } else {
+      data.gtmOnFailure();
+    }
+  }, options, body);
+}
+
 switch (eventModel.event_name) {
   case PAGE_VIEW_EVENT:
     const parsedUrl = parseUrl(eventModel.page_location);
@@ -184,14 +253,14 @@ switch (eventModel.event_name) {
         httpOnly: true,
         'max-age': 86400 * data.cookieExpiration
       };
-      setCookie('_c2b_attribution_id', c2bmValue, options);
+      setCookie(ATTRIBUTION_COOKIE, c2bmValue, options);
     }
 
     data.gtmOnSuccess();
     break;
   case PURCHASE_EVENT:
   case GENERATE_LEAD_EVENT:
-    const c2bCookie = getCookieValues('_c2b_attribution_id');
+    const c2bCookie = getCookieValues(ATTRIBUTION_COOKIE);
 
     if (!c2bCookie || !c2bCookie[0]) {
       data.gtmOnSuccess();
@@ -207,48 +276,15 @@ switch (eventModel.event_name) {
       break;
     }
 
-    const urlParams = [
-      'param=' + safeEncodeUriComponent(c2bCookie[0])
-    ];
-
-    if (eventModel.value) {
-      urlParams.push('value=' + safeEncodeUriComponent(eventModel.value + ''));
-    }
-    if (eventModel.currency) {
-      urlParams.push('currency=' + safeEncodeUriComponent(eventModel.currency));
-    }
-    if (eventModel.transaction_id) {
-      urlParams.push('transaction_id=' + safeEncodeUriComponent(eventModel.transaction_id));
-    }
-    if (eventModel.items) {
-      urlParams.push('items=' + safeEncodeUriComponent(JSON.stringify(eventModel.items)));
-    }
-
-    const urlParamsString = urlParams.filter((v) => v).join('&');
-
-    if (data.clearCookie) {
-      setCookie('_c2b_attribution_id', '', {
-        domain: 'auto',
-        path: '/',
-        secure: true,
-        httpOnly: true,
-        'max-age': 0
-      });
-    }
-
-    const requestHeaders = { method: 'GET' };
-    const url = 'https://analytics.clic2buy.com/api/events/from-tracking-param?' + urlParamsString;
-    sendHttpRequest(url, (statusCode, headers, body) => {
-      if (statusCode >= 200 && statusCode < 300) {
-        // Remembered once Click2Buy has received it: a conversion whose send failed can be sent again
-        if (conversionKey) {
-          rememberSentConversion(sentKeys, conversionKey);
-        }
-        data.gtmOnSuccess();
-      } else {
-        data.gtmOnFailure();
+    sendConversion(getConversionBody(c2bCookie[0]), 1, () => {
+      if (data.clearCookie) {
+        clearAttributionCookie();
       }
-    }, requestHeaders, '');
+      // Remembered once Click2Buy has received it: a conversion whose send failed can be sent again
+      if (conversionKey) {
+        rememberSentConversion(sentKeys, conversionKey);
+      }
+    });
     break;
   default:
     data.gtmOnSuccess();
@@ -523,6 +559,8 @@ scenarios:
 - name: Test purchase event
   code: |-
     // 1. ARRANGE: Définir le contexte et les mocks
+    const JSON = require('JSON');
+
     const testMockData = {
       purchaseEvent: 'purchase'
     };
@@ -545,13 +583,23 @@ scenarios:
     // Cookie d'attribution présent, aucune conversion déjà envoyée
     mock('getCookieValues', (name) => name === '_c2b_attribution_id' ? ['id-test-12345'] : []);
 
-    mock('sendHttpRequest', (url, callback) => {
-      assertThat(url).contains('param=id-test-12345');
-      assertThat(url).contains('value=10');
-      assertThat(url).contains('currency=EUR');
-      assertThat(url).contains('transaction_id=T_12345');
-      assertThat(url).contains('items=%5B%7B%22item_id%22%3A%22SKU_123%22%2C%22item_name%22%3A%22Product%201%22%2C%22price%22%3A10%2C%22quantity%22%3A1%7D%5D');
-      callback(200, {}, 'OK');
+    mock('sendHttpRequest', (url, callback, options, body) => {
+      // La commande est envoyée dans le corps de la requête, plus dans l'URL
+      assertThat(url).isEqualTo('https://analytics.clic2buy.com/api/events/from-tracking-param');
+      assertThat(options.method).isEqualTo('POST');
+      assertThat(options.headers['Content-Type']).isEqualTo('application/json');
+      // Mêmes données de commande que les paramètres d'URL des versions précédentes, vente du tag serveur
+      assertThat(JSON.parse(body)).isEqualTo({
+        param: 'id-test-12345',
+        validationSource: 's2s_tag',
+        retailerOrderData: {
+          value: '10',
+          currency: 'EUR',
+          transaction_id: 'T_12345',
+          items: items
+        }
+      });
+      callback(200, {}, '{"success":true,"action":"validation"}');
     });
     mock('setCookie', () => {});
 
@@ -652,6 +700,8 @@ scenarios:
     assertApi('gtmOnSuccess').wasCalled();
 - name: Test purchase event whose send failed is not remembered
   code: |-
+    let requests = 0;
+
     mock('getAllEventData', () => ({
       event_name: 'purchase',
       transaction_id: 'T_12345'
@@ -659,13 +709,19 @@ scenarios:
     mock('getCookieValues', (name) => name === '_c2b_attribution_id' ? ['id-test-12345'] : []);
     mock('sha256Sync', () => 'hash-T_12345');
     mock('setCookie', () => {});
-    mock('sendHttpRequest', (url, callback) => callback(500, {}, 'Error'));
+    mock('sendHttpRequest', (url, callback) => {
+      requests++;
+      callback(500, {}, '{"error":"Error recording event"}');
+    });
 
     runCode({ purchaseEvent: 'purchase' });
 
     // La commande pourra être renvoyée si le client recharge la page
     assertApi('setCookie').wasNotCalled();
+    // Click2Buy a répondu en erreur après ses propres tentatives : pas de nouvel essai
+    assertThat(requests).isEqualTo(1);
     assertApi('gtmOnFailure').wasCalled();
+    assertApi('gtmOnSuccess').wasNotCalled();
 - name: Test sent conversions cookie keeps the latest ones
   code: |-
     let sentValue;
@@ -687,6 +743,167 @@ scenarios:
 
     // Les 10 dernières conversions sont retenues : la plus ancienne est oubliée
     assertThat(sentValue).isEqualTo('k1.k2.k3.k4.k5.k6.k7.k8.k9.hash-T_12345');
+- name: Test purchase event with a large basket sends every item
+  code: |-
+    const JSON = require('JSON');
+    const items = [];
+    let sentUrl;
+    let sentBody;
+
+    // Un panier de 20 articles : dans l'URL, un panier d'environ 12 articles était refusé
+    for (let i = 1; i <= 20; i++) {
+      items.push({
+        item_id: 'SKU_' + i,
+        item_name: 'Crème hydratante visage peau sensible 50 ml ' + i,
+        item_brand: 'Marque',
+        item_category: 'Soin du visage',
+        item_variant: '50 ml',
+        price: 12.9,
+        quantity: 2
+      });
+    }
+
+    mock('getAllEventData', () => ({
+      event_name: 'purchase',
+      value: 516,
+      currency: 'EUR',
+      transaction_id: 'T_LARGE',
+      items: items
+    }));
+    mock('getCookieValues', (name) => name === '_c2b_attribution_id' ? ['id-test-12345'] : []);
+    mock('setCookie', () => {});
+    mock('sendHttpRequest', (url, callback, options, body) => {
+      sentUrl = url;
+      sentBody = body;
+      callback(200, {}, '{"success":true,"action":"validation"}');
+    });
+
+    runCode({ purchaseEvent: 'purchase' });
+
+    assertThat(sentUrl).isEqualTo('https://analytics.clic2buy.com/api/events/from-tracking-param');
+    assertThat(JSON.parse(sentBody).retailerOrderData.items).isEqualTo(items);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Test attribution cookie is cleared once the conversion is received
+  code: |-
+    const cookies = [];
+
+    mock('getAllEventData', () => ({
+      event_name: 'purchase',
+      transaction_id: 'T_12345'
+    }));
+    mock('getCookieValues', (name) => name === '_c2b_attribution_id' ? ['id-test-12345'] : []);
+    mock('sha256Sync', () => 'hash-T_12345');
+    mock('setCookie', (name, value, options) => {
+      cookies.push({ name: name, value: value, maxAge: options['max-age'] });
+    });
+    mock('sendHttpRequest', (url, callback) => {
+      // Le cookie d'attribution n'est pas effacé avant l'envoi
+      assertThat(cookies.length).isEqualTo(0);
+      callback(200, {}, '{"success":true,"action":"validation"}');
+    });
+
+    runCode({ purchaseEvent: 'purchase', clearCookie: true });
+
+    assertThat(cookies.length).isEqualTo(2);
+    assertThat(cookies[0]).isEqualTo({ name: '_c2b_attribution_id', value: '', maxAge: 0 });
+    assertThat(cookies[1].name).isEqualTo('_c2b_sent');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Test attribution cookie is kept when the conversion is refused
+  code: |-
+    let requests = 0;
+
+    mock('getAllEventData', () => ({
+      event_name: 'purchase',
+      transaction_id: 'T_12345'
+    }));
+    mock('getCookieValues', (name) => name === '_c2b_attribution_id' ? ['id-test-12345'] : []);
+    mock('setCookie', () => {});
+    mock('sendHttpRequest', (url, callback) => {
+      requests++;
+      callback(400, {}, '{"error":"Missing param"}');
+    });
+
+    runCode({ purchaseEvent: 'purchase', clearCookie: true });
+
+    // Même avec Clear cookie on conversion, le cookie est gardé : la prochaine commande du client pourra être envoyée
+    assertApi('setCookie').wasNotCalled();
+    // Une conversion refusée le serait de nouveau : pas de nouvel essai
+    assertThat(requests).isEqualTo(1);
+    assertApi('gtmOnFailure').wasCalled();
+    assertApi('gtmOnSuccess').wasNotCalled();
+- name: Test conversion is sent again once when Click2Buy is unavailable
+  code: |-
+    const statusCodes = [503, 200];
+    let requests = 0;
+    let sentValue;
+
+    mock('getAllEventData', () => ({
+      event_name: 'purchase',
+      transaction_id: 'T_12345'
+    }));
+    mock('getCookieValues', (name) => name === '_c2b_attribution_id' ? ['id-test-12345'] : []);
+    mock('sha256Sync', () => 'hash-T_12345');
+    mock('setCookie', (name, value) => {
+      if (name === '_c2b_sent') {
+        sentValue = value;
+      }
+    });
+    mock('sendHttpRequest', (url, callback, options, body) => {
+      assertThat(options.method).isEqualTo('POST');
+      assertThat(body).contains('"param":"id-test-12345"');
+      const statusCode = statusCodes[requests];
+      requests++;
+      callback(statusCode, {}, '');
+    });
+
+    runCode({ purchaseEvent: 'purchase' });
+
+    assertThat(requests).isEqualTo(2);
+    assertThat(sentValue).isEqualTo('hash-T_12345');
+    assertApi('gtmOnSuccess').wasCalled();
+    assertApi('gtmOnFailure').wasNotCalled();
+- name: Test conversion is not sent a third time when Click2Buy stays unavailable
+  code: |-
+    let requests = 0;
+
+    mock('getAllEventData', () => ({
+      event_name: 'purchase',
+      transaction_id: 'T_12345'
+    }));
+    mock('getCookieValues', (name) => name === '_c2b_attribution_id' ? ['id-test-12345'] : []);
+    mock('setCookie', () => {});
+    mock('sendHttpRequest', (url, callback) => {
+      requests++;
+      callback(502, {}, '');
+    });
+
+    runCode({ purchaseEvent: 'purchase', clearCookie: true });
+
+    assertThat(requests).isEqualTo(2);
+    assertApi('setCookie').wasNotCalled();
+    assertApi('gtmOnFailure').wasCalled();
+    assertApi('gtmOnSuccess').wasNotCalled();
+- name: Test conversion without answer is not sent again
+  code: |-
+    let requests = 0;
+
+    mock('getAllEventData', () => ({
+      event_name: 'purchase',
+      transaction_id: 'T_12345'
+    }));
+    mock('getCookieValues', (name) => name === '_c2b_attribution_id' ? ['id-test-12345'] : []);
+    mock('setCookie', () => {});
+    mock('sendHttpRequest', (url, callback) => {
+      requests++;
+      // Pas de réponse (délai dépassé) : Click2Buy a pu enregistrer la vente, un nouvel essai la compterait deux fois
+      callback(0, {}, undefined);
+    });
+
+    runCode({ purchaseEvent: 'purchase', clearCookie: true });
+
+    assertThat(requests).isEqualTo(1);
+    assertApi('setCookie').wasNotCalled();
+    assertApi('gtmOnFailure').wasCalled();
 
 
 ___NOTES___
