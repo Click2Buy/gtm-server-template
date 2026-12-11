@@ -1,11 +1,11 @@
 homepage: "https://www.click2buy.com"
 documentation: "https://github.com/Click2Buy/gtm-server-template/blob/master/README.md"
 versions:
-  - sha: 548aec4ce261cfd34e7065be68ce72c7f6e3de7f
-    changeNotes: Initial release
-  - sha: c965a8bb9e8d3b9556d20ce5cf8175871771b498
-    changeNotes: Added categories to metadata
-  - sha: 85a2d9adc4da6de279adaa066e931d3807925902
-    changeNotes: Enhance purchase event handling by adding support for value, currency, transaction ID, and items in the URL parameters
   - sha: d8059cd911b419ded773e956c4bc8f357d3f6087
     changeNotes: Do not send a conversion again when it was already sent from the browser
+  - sha: 85a2d9adc4da6de279adaa066e931d3807925902
+    changeNotes: Enhance purchase event handling by adding support for value, currency, transaction ID, and items in the URL parameters
+  - sha: c965a8bb9e8d3b9556d20ce5cf8175871771b498
+    changeNotes: Added categories to metadata
+  - sha: 548aec4ce261cfd34e7065be68ce72c7f6e3de7f
+    changeNotes: Initial release
