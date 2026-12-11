@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Changed
+* The order is sent in the body of a `POST` request, instead of the URL. In the URL, a large basket (about 12 items or more) made the request too long, and the conversion was refused. The order data and the sale source (server-side tag) recorded by Click2Buy do not change.
+* With **Clear cookie on conversion** checked, the attribution cookie is cleared only once Click2Buy has recorded the conversion. When the send fails, the cookie is kept, so that the customer's next conversion can still be sent.
+* **Clear cookie on conversion** is now unchecked by default: the customer's next conversions within the cookie expiration are sent too, each one once (see 1.3.0). This default only applies to the tags created from now on: a tag already created keeps its setting.
+
+### Added
+* A conversion is sent a second time when the Click2Buy server is unavailable (`502` or `503` status). It is not sent again on other errors: a refused conversion would be refused again, and a conversion without answer may have been recorded.
+
 ## [1.3.0] - 2026-12-10
 
 ### Added
