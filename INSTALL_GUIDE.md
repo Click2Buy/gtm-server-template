@@ -8,7 +8,7 @@ Follow these steps to implement the Click2Buy tag in your Google Tag Manager Ser
 
 The tag runs in your server container and handles two kinds of events:
 - **Page view**: reads the attribution parameter (`c2bm`) when the visitor lands on your website from Click2Buy, and stores it in a first-party cookie (`_c2b_attribution_id`).
-- **Conversion**: sends the order data to Click2Buy on your purchase (or lead) event. An order already sent is not sent again when the customer reloads the confirmation page: the tag remembers it for 30 minutes in a second first-party cookie (`_c2b_sent`).
+- **Conversion**: sends the order data to Click2Buy on your purchase (or lead) event. The attribution cookie is kept after the order, so that the customer's next orders are sent too. An order already sent is not sent again when the customer reloads the confirmation page: the tag remembers it for 30 minutes in a second first-party cookie (`_c2b_sent`).
 
 ---
 
@@ -59,7 +59,7 @@ The tag only needs to run on page views and on your conversion events.
 2. Click **Tag Configuration** and look for **Click2Buy tag for retailers** in the list (**Custom** section).
 3. **Parameters:** the default values fit most websites.
    - **Page view event name**, **Purchase event name**, **Lead event name**: `page_view`, `purchase` and `generate_lead` by default. Change them if your events have other names, as in the trigger (section 2).
-   - Keep **Cookie expiration in days** and **Clear cookie on conversion** at their default values, unless Click2Buy tells you otherwise.
+   - Keep **Cookie expiration in days** (30 days) and **Clear cookie on conversion** (unchecked) at their default values, unless Click2Buy tells you otherwise.
 4. Click on the **Triggering** section and select the `Click2Buy — Page view and conversions` trigger (section 2).
 5. Save your tag.
 

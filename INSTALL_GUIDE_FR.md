@@ -8,7 +8,7 @@ Suivez ces étapes pour implémenter la balise Click2Buy dans votre conteneur Go
 
 La balise s'exécute dans votre conteneur serveur et traite deux types d'événements :
 - **Page vue** : lit le paramètre d'attribution (`c2bm`) quand le visiteur arrive sur votre site depuis Click2Buy, et l'enregistre dans un cookie first-party (`_c2b_attribution_id`).
-- **Conversion** : envoie les données de commande à Click2Buy lors de votre événement d'achat (ou de lead). Une commande déjà envoyée n'est pas renvoyée si le client recharge la page de confirmation : la balise s'en souvient pendant 30 minutes grâce à un second cookie first-party (`_c2b_sent`).
+- **Conversion** : envoie les données de commande à Click2Buy lors de votre événement d'achat (ou de lead). Le cookie d'attribution est conservé après la commande, pour que les commandes suivantes du client soient aussi envoyées. Une commande déjà envoyée n'est pas renvoyée si le client recharge la page de confirmation : la balise s'en souvient pendant 30 minutes grâce à un second cookie first-party (`_c2b_sent`).
 
 ---
 
@@ -59,7 +59,7 @@ La balise n'a besoin de s'exécuter que sur les pages vues et sur vos événemen
 2. Cliquez sur **Configuration de la balise** et cherchez **Click2Buy tag for retailers** dans la liste (section **Personnalisé**).
 3. **Parameters :** les valeurs par défaut conviennent à la plupart des sites.
    - **Page view event name**, **Purchase event name**, **Lead event name** : `page_view`, `purchase` et `generate_lead` par défaut. Modifiez-les si vos événements ont d'autres noms, comme dans le déclencheur (section 2).
-   - Laissez **Cookie expiration in days** et **Clear cookie on conversion** à leurs valeurs par défaut, sauf indication contraire de Click2Buy.
+   - Laissez **Cookie expiration in days** (30 jours) et **Clear cookie on conversion** (décoché) à leurs valeurs par défaut, sauf indication contraire de Click2Buy.
 4. Cliquez sur la section **Déclenchement** et sélectionnez le déclencheur `Click2Buy — Page vue et conversions` (section 2).
 5. Enregistrez la balise.
 
