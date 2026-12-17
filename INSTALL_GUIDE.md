@@ -24,15 +24,15 @@ If your server container is not set up yet, see the [Google documentation](https
 
 ---
 
-## 📥 1. Import the Template
+## 📥 1. Add the Template from the Gallery
 
-1. Download the latest `template.tpl` file from the [Releases page of this repository](https://github.com/Click2Buy/gtm-server-template/releases).
-2. Open your **Google Tag Manager** server container.
-3. In the left sidebar, click on **Templates**.
-4. In the **Tag Templates** section, click **New**.
-5. Click the **three dots (⋮)** in the top right corner and select **Import**.
-6. Select the `template.tpl` file you just downloaded.
-7. Click **Save** and close the template editor. GTM may warn you that the template code has been edited: this is expected.
+1. Open your **Google Tag Manager** server container.
+2. In the left sidebar, click on **Templates**.
+3. In the **Tag Templates** section, click **Search Gallery**.
+4. Search for `Click2Buy` and select **Click2Buy tag for retailers**.
+5. Click **Add to workspace**, review the permissions, then click **Add**.
+
+GTM will notify you when a new version of the template is available.
 
 ---
 

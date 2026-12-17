@@ -24,15 +24,15 @@ Si votre conteneur serveur n'est pas encore en place, consultez la [documentatio
 
 ---
 
-## 📥 1. Importer le modèle (Template)
+## 📥 1. Ajouter le modèle depuis la galerie
 
-1. Téléchargez la dernière version du fichier `template.tpl` depuis la [page Releases de ce dépôt GitHub](https://github.com/Click2Buy/gtm-server-template/releases).
-2. Ouvrez votre conteneur **Google Tag Manager** (Serveur).
-3. Dans la barre latérale gauche, cliquez sur **Modèles**.
-4. Dans la section **Modèles de balises**, cliquez sur **Nouveau**.
-5. Cliquez sur les **trois points (⋮)** en haut à droite et sélectionnez **Importer**.
-6. Sélectionnez le fichier `template.tpl` que vous venez de télécharger.
-7. Cliquez sur **Enregistrer** et fermez l'éditeur de modèle. GTM peut vous avertir que le code du modèle a été modifié : c'est normal.
+1. Ouvrez votre conteneur **Google Tag Manager** (Serveur).
+2. Dans la barre latérale gauche, cliquez sur **Modèles**.
+3. Dans la section **Modèles de balises**, cliquez sur **Rechercher dans la galerie**.
+4. Cherchez `Click2Buy` et sélectionnez **Click2Buy tag for retailers**.
+5. Cliquez sur **Ajouter à l'espace de travail**, vérifiez les autorisations, puis cliquez sur **Ajouter**.
+
+GTM vous préviendra lorsqu'une nouvelle version du modèle sera disponible.
 
 ---
 
