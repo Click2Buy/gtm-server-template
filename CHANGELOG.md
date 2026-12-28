@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Unreleased]
+## [1.4.0] - 2026-12-28
 
 ### Changed
 * The order is sent in the body of a `POST` request, instead of the URL. In the URL, a large basket (about 12 items or more) made the request too long, and the conversion was refused. The order data and the sale source (server-side tag) recorded by Click2Buy do not change.

@@ -1,6 +1,8 @@
 homepage: "https://www.click2buy.com"
 documentation: "https://github.com/Click2Buy/gtm-server-template/blob/master/README.md"
 versions:
+  - sha: 0eb805b25f33a6c3ec13035800afb52ac936063f
+    changeNotes: Do not lose a conversion when its send fails, and keep the attribution cookie after a conversion by default
   - sha: d8059cd911b419ded773e956c4bc8f357d3f6087
     changeNotes: Do not send a conversion again when it was already sent from the browser
   - sha: 85a2d9adc4da6de279adaa066e931d3807925902
